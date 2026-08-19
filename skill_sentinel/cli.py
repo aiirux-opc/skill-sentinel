@@ -18,7 +18,7 @@ from .sources import SourceError, acquire
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="skill-sentinel", description="Skill Sentinel 安装前 Skill 安全扫描器")
-    parser.add_argument("--version", action="version", version="skill-sentinel 0.1.0")
+    parser.add_argument("--version", action="version", version="skill-sentinel 0.1.1")
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("scan", "install"):
         cmd = sub.add_parser(command, help=f"{command} Skill")

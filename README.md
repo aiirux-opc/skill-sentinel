@@ -66,6 +66,8 @@ skill-sentinel install ./my-skill --target cursor --scope project --project /pat
 
 默认策略会阻止 `CRITICAL`、`HIGH`、`MEDIUM` 风险和任何扫描错误。安装前，候选 Skill 会被复制到临时隔离目录；扫描器不会执行其中任何代码，只有通过策略才会原子写入目标 Skill 目录。
 
+常见的非执行型资源（例如 PNG、JPEG、GIF、字体和音视频文件）只会记录为 `INFO` 提醒，不会因为资源本身阻断安装；无法识别的二进制文件和可疑的可执行二进制文件仍按严格策略处理。扫描器自身的规则定义也不会被误判为候选 Skill 的网络、凭据或外泄能力。
+
 ### 报告与完整性
 
 报告包含：
@@ -142,6 +144,8 @@ skill-sentinel install ./my-skill --target cursor --scope project --project /pat
 ```
 
 By default, the policy blocks `CRITICAL`, `HIGH`, and `MEDIUM` findings, as well as any scan error. Before installation, the candidate Skill is copied into a temporary isolated directory. The scanner does not execute candidate code; only a passing result is atomically written to the target Skill directory.
+
+Common non-executable assets such as PNG, JPEG, GIF, fonts, and audio/video files are reported as `INFO` observations and do not block installation by themselves. Unknown binary files and suspicious executable binaries remain subject to the strict policy. The scanner also avoids treating its own rule definitions as network, credential, or exfiltration capabilities.
 
 ### Reports and integrity
 

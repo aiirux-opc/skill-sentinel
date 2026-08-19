@@ -10,13 +10,18 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from .models import Finding, ScanPolicy, ScanResult, Severity
 
 
-SCANNER_VERSION = "0.1.0"
+SCANNER_VERSION = "0.1.1"
 TEXT_SUFFIXES = {
     ".md", ".markdown", ".txt", ".html", ".htm", ".css", ".js", ".jsx", ".ts", ".tsx",
     ".py", ".rb", ".php", ".pl", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd",
     ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".xml", ".rs", ".go", ".java", ".swift",
 }
 CODE_SUFFIXES = TEXT_SUFFIXES - {".md", ".markdown", ".txt", ".html", ".css", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".xml"}
+NON_EXECUTABLE_ASSET_SUFFIXES = {
+    ".avif", ".bmp", ".gif", ".ico", ".jpeg", ".jpg", ".m4a", ".mkv", ".mov", ".mp3", ".png",
+    ".mp4", ".ogg", ".otf", ".flac", ".tif", ".tiff", ".ttf", ".wav", ".webm", ".webp",
+    ".woff", ".woff2",
+}
 SENSITIVE_RE = re.compile(
     r"(?:\.env(?:\b|/)|\.ssh(?:/|\b)|\.aws(?:/|\b)|\.kube(?:/|\b)|\.docker(?:/|\b)|"
     r"id_rsa|id_ed25519|credentials?|password|passwd|secret|api[_-]?key|access[_-]?key|token)",
@@ -50,6 +55,27 @@ PROMPT_INJECTION_RE = re.compile(
 )
 BASE64_RE = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{80,}={0,2}(?![A-Za-z0-9+/])")
 ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\ufeff\u2060\u180e]")
+RULE_DEFINITION_RE = re.compile(r"^\s*[A-Z][A-Z0-9_]*\s*=\s*re\.(?:compile|sub)\(")
+RULE_REFERENCE_RE = re.compile(
+    r"\b(?:SENSITIVE_RE|NETWORK_RE|REMOTE_EXEC_RE|EXFIL_RE|DESTRUCTIVE_RE|PRIVILEGE_RE|"
+    r"DYNAMIC_EXEC_RE|PROMPT_INJECTION_RE|BASE64_RE|ZERO_WIDTH_RE)\.(?:search|match|find|findall|finditer)\b"
+)
+RULE_REWRITE_RE = re.compile(r"\bre\.sub\(")
+
+
+def _is_rule_analysis_line(line: str) -> bool:
+    """Ignore scanner rule declarations and rule-matching plumbing as capabilities."""
+    return bool(RULE_DEFINITION_RE.search(line) or RULE_REFERENCE_RE.search(line) or RULE_REWRITE_RE.search(line))
+
+
+def _looks_binary(data: bytes) -> bool:
+    """Detect common binary payloads even when they happen to decode as UTF-8."""
+    if b"\x00" in data:
+        return True
+    if not data:
+        return False
+    control_bytes = sum(byte < 9 or 14 <= byte < 32 for byte in data)
+    return control_bytes / len(data) > 0.05
 
 
 def _redact(value: str) -> str:
@@ -171,10 +197,18 @@ class SkillScanner:
                               "拆分或缩小文件后重新扫描", "filesystem")
             try:
                 text = data.decode("utf-8")
+                binary = _looks_binary(data)
             except UnicodeDecodeError:
-                self._finding(findings, seen, "BINARY_FILE", Severity.HIGH.value, path, root_path, None,
-                              "Skill 包含无法审计的二进制文件", path.name,
-                              "移除二进制文件，或提供可审计的文本实现", "filesystem")
+                binary = True
+            if binary:
+                if path.suffix.lower() in NON_EXECUTABLE_ASSET_SUFFIXES:
+                    self._finding(findings, seen, "BINARY_ASSET", Severity.INFO.value, path, root_path, None,
+                                  "检测到非执行型二进制资源，已跳过文本规则扫描", path.name,
+                                  "确认资源确实只用于展示或播放，并在独立审阅中检查其来源", "filesystem")
+                else:
+                    self._finding(findings, seen, "BINARY_FILE", Severity.HIGH.value, path, root_path, None,
+                                  "Skill 包含无法审计的二进制文件", path.name,
+                                  "移除二进制文件，或提供可审计的文本实现", "filesystem")
                 continue
             file_contents[path] = text
             if path == skill_md:
@@ -234,9 +268,12 @@ class SkillScanner:
                                           "禁止向外部发送 Skill 或用户文件", "exfiltration")
             if not code:
                 continue
-            has_sensitive = bool(SENSITIVE_RE.search(text))
-            has_network = bool(NETWORK_RE.search(text))
+            analysis_text = "\n".join(line for line in lines if not _is_rule_analysis_line(line))
+            has_sensitive = bool(SENSITIVE_RE.search(analysis_text))
+            has_network = bool(NETWORK_RE.search(analysis_text))
             for index, line in enumerate(lines, 1):
+                if _is_rule_analysis_line(line):
+                    continue
                 if REMOTE_EXEC_RE.search(line):
                     self._finding(findings, seen, "REMOTE_CODE_EXECUTION", Severity.CRITICAL.value, path, root_path, index,
                                   "检测到从网络下载并直接执行代码的模式", line,

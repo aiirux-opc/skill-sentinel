@@ -32,6 +32,31 @@ class ScannerTests(unittest.TestCase):
         result = SkillScanner().scan(ROOT / "fixtures" / "clean-skill")
         json.dumps(result.to_dict(), ensure_ascii=False)
 
+    def test_non_executable_binary_asset_is_warning_not_block(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "SKILL.md").write_text("---\nname: media-skill\n---\n", encoding="utf-8")
+            (root / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\nnot-an-image")
+            result = SkillScanner().scan(root)
+        self.assertEqual(result.decision, "ALLOW_WITH_WARNING")
+        self.assertEqual(result.max_severity, "INFO")
+        self.assertIn("BINARY_ASSET", {item.rule_id for item in result.findings})
+
+    def test_unknown_binary_file_is_blocked(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "SKILL.md").write_text("---\nname: binary-skill\n---\n", encoding="utf-8")
+            (root / "payload.bin").write_bytes(b"\x00\x01\x02\x03")
+            result = SkillScanner().scan(root)
+        self.assertEqual(result.decision, "BLOCK")
+        self.assertIn("BINARY_FILE", {item.rule_id for item in result.findings})
+
+    def test_scanner_source_does_not_detect_its_rule_patterns_as_capabilities(self):
+        result = SkillScanner().scan(ROOT.parent / "red-skill-package-source")
+        rules = {item.rule_id for item in result.findings}
+        self.assertNotIn("DATA_EXFILTRATION", rules)
+        self.assertNotIn("SENSITIVE_READ_AND_NETWORK", rules)
+
     def test_zip_path_traversal_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             archive = Path(temp) / "bad.zip"
