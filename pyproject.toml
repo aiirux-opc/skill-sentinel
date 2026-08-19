@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "skill-sentinel"
+version = "0.1.0"
+description = "Install-time security scanner and gate for AI Skills"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Skill Sentinel contributors" }]
+dependencies = []
+
+[project.scripts]
+skill-sentinel = "skill_sentinel.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["skill_sentinel*"]
